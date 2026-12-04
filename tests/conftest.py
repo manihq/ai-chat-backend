@@ -7,6 +7,7 @@ from sqlalchemy.pool import StaticPool
 from app.ai import MockAIClient, get_ai_client
 from app.database import Base, get_db
 from app.main import app
+from app.rate_limit import LoginRateLimiter, get_login_limiter
 
 
 @pytest.fixture
@@ -29,6 +30,8 @@ def client():
 
     app.dependency_overrides[get_db] = override_get_db
     app.dependency_overrides[get_ai_client] = lambda: MockAIClient()
+    limiter = LoginRateLimiter(max_failures=5, window_seconds=300)  # fresh per test
+    app.dependency_overrides[get_login_limiter] = lambda: limiter
     yield TestClient(app)
     app.dependency_overrides.clear()
 

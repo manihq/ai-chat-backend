@@ -18,6 +18,9 @@ jobs:
 
       - run: pip install -r requirements-dev.txt
 
+      - name: Lint
+        run: ruff check .
+
       - run: pytest -v
         env:
           AI_PROVIDER: mock

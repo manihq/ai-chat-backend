@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import Conversation, User
-from app.schemas import ConversationCreate, ConversationOut
+from app.schemas import ConversationCreate, ConversationOut, ConversationUpdate
 from app.security import get_current_user
 
 router = APIRouter(prefix="/api/conversations", tags=["conversations"])
@@ -45,6 +45,21 @@ def list_conversations(user: User = Depends(get_current_user), db: Session = Dep
         .where(Conversation.user_id == user.id)
         .order_by(Conversation.updated_at.desc(), Conversation.id.desc())
     ).all()
+
+
+@router.patch("/{conversation_id}", response_model=ConversationOut)
+def rename_conversation(
+    conversation_id: int,
+    body: ConversationUpdate,
+    user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    conversation = get_owned_conversation(conversation_id, user, db)
+    # Renaming doesn't count as activity, so the chat keeps its place in the list.
+    conversation.title = body.title
+    db.commit()
+    db.refresh(conversation)
+    return conversation
 
 
 @router.delete("/{conversation_id}", status_code=status.HTTP_204_NO_CONTENT)

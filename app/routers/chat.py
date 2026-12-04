@@ -35,7 +35,7 @@ def send_message(
     settings: Settings = Depends(get_settings),
 ):
     conversation = get_owned_conversation(conversation_id, user, db)
-    content = body.content.strip()
+    content = body.content  # already stripped by the schema
 
     # The last few messages give the model context for follow-up questions.
     recent = db.scalars(

@@ -101,3 +101,58 @@ def test_ai_failure_returns_502_and_saves_nothing(client):
 def test_protected_routes_need_a_token(client):
     assert client.get("/api/conversations").status_code == 401
     assert client.post("/api/conversations", json={}).status_code == 401
+
+
+def test_whitespace_only_messages_are_rejected(client):
+    headers = auth_header(register(client))
+    conversation_id = new_conversation(client, headers)
+    response = client.post(
+        f"/api/chat/{conversation_id}/message", json={"content": " \n\t "}, headers=headers
+    )
+    assert response.status_code == 422
+
+
+def test_rename_a_conversation(client):
+    headers = auth_header(register(client))
+    conversation_id = new_conversation(client, headers)
+
+    response = client.patch(
+        f"/api/conversations/{conversation_id}", json={"title": "  Kotlin notes  "}, headers=headers
+    )
+
+    assert response.status_code == 200
+    assert response.json()["title"] == "Kotlin notes"
+    assert client.get("/api/conversations", headers=headers).json()[0]["title"] == "Kotlin notes"
+
+
+def test_a_renamed_chat_keeps_its_title_after_the_first_message(client):
+    headers = auth_header(register(client))
+    conversation_id = new_conversation(client, headers)
+    client.patch(f"/api/conversations/{conversation_id}", json={"title": "Trip"}, headers=headers)
+
+    response = client.post(
+        f"/api/chat/{conversation_id}/message", json={"content": "Where to go?"}, headers=headers
+    )
+
+    assert response.json()["conversation"]["title"] == "Trip"
+
+
+def test_rename_rejects_a_blank_title(client):
+    headers = auth_header(register(client))
+    conversation_id = new_conversation(client, headers)
+    response = client.patch(f"/api/conversations/{conversation_id}", json={"title": "  "}, headers=headers)
+    assert response.status_code == 422
+
+
+def test_users_cannot_rename_each_others_chats(client):
+    owner = auth_header(register(client, email="owner@example.com"))
+    intruder = auth_header(register(client, email="intruder@example.com"))
+    conversation_id = new_conversation(client, owner)
+
+    response = client.patch(f"/api/conversations/{conversation_id}", json={"title": "Mine"}, headers=intruder)
+
+    assert response.status_code == 404
+
+
+def test_health_checks_the_database(client):
+    assert client.get("/health").json() == {"status": "ok", "database": "ok"}

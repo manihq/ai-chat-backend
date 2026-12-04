@@ -34,8 +34,20 @@ Open **http://localhost:8000/docs** for interactive API docs. Click **Authorize*
 | `OPENAI_MODEL` | Defaults to `gpt-4o-mini` |
 | `DATABASE_URL` | Defaults to `sqlite:///./chat.db` |
 | `ACCESS_TOKEN_EXPIRE_MINUTES` | Token lifetime, default one week |
+| `AI_TIMEOUT_SECONDS`, `AI_MAX_RETRIES` | How long one AI request may take (default 40 s) and how often it's retried (default 1) |
+| `HISTORY_LIMIT` | How many earlier messages are sent to the model as context (default 20) |
+| `LOGIN_MAX_FAILURES`, `LOGIN_WINDOW_SECONDS` | Failed logins allowed per email and IP before a short lockout (default 5 per 300 s) |
 
-The SQLite database file is created on first start.
+The SQLite database file is created on first start. The server logs a warning at startup if `JWT_SECRET` is still the placeholder.
+
+## Run it with Docker
+
+```bash
+docker build -t ai-chat-backend .
+docker run -p 8000:8000 --env-file .env -v ai-chat-data:/data ai-chat-backend
+```
+
+The database is kept in the `ai-chat-data` volume, so it survives container restarts. `GET /health` checks that the database answers and is used as the container's health check.
 
 ## API
 
@@ -48,11 +60,12 @@ All endpoints except register and login need the header `Authorization: Bearer <
 | `GET` | `/api/auth/me` | | `{id, email, name, created_at}` |
 | `POST` | `/api/conversations` | `{title?}` | `201` conversation |
 | `GET` | `/api/conversations` | | conversations, most recently used first |
+| `PATCH` | `/api/conversations/{id}` | `{title}` | renamed conversation |
 | `DELETE` | `/api/conversations/{id}` | | `204` |
 | `POST` | `/api/chat/{conversation_id}/message` | `{content}` | `{user_message, assistant_message, conversation}` |
 | `GET` | `/api/chat/{conversation_id}/messages` | | messages, oldest first |
 
-A conversation looks like `{id, title, created_at, updated_at}` and a message like `{id, role, content, created_at}`, where `role` is `"user"` or `"assistant"`. A new chat is titled from its first message.
+A conversation looks like `{id, title, created_at, updated_at}` and a message like `{id, role, content, created_at}`, where `role` is `"user"` or `"assistant"`. A new chat is titled from its first message unless it was named or renamed first. Timestamps are ISO 8601 in UTC (ending in `Z`). Text fields are trimmed, and blank messages, names and titles are rejected.
 
 ### Errors
 
@@ -64,7 +77,8 @@ Every error is JSON with a `detail` field:
 | `404` | Conversation doesn't exist **or belongs to someone else** |
 | `409` | Email already registered |
 | `422` | Invalid input (`detail` is a list of field errors) |
-| `502` | The AI provider failed. Nothing is saved, so the chat isn't left with an unanswered message. |
+| `429` | Too many failed logins for this email from this IP; the `Retry-After` header says how many seconds to wait |
+| `502` | The AI provider failed, timed out or returned an empty answer. Nothing is saved, so the chat isn't left with an unanswered message. |
 
 ## Project structure
 
@@ -77,11 +91,12 @@ app/
 ├── schemas.py       request/response models (the JSON contract)
 ├── security.py      password hashing, JWT, current-user dependency
 ├── ai.py            OpenAI client + mock client behind one interface
+├── rate_limit.py    in-memory limit on failed logins
 └── routers/
     ├── auth.py
     ├── conversations.py
     └── chat.py
-tests/               API tests with an in-memory database and the mock AI
+tests/               API and unit tests with an in-memory database and the mock AI
 ```
 
 ## Tests
@@ -89,6 +104,7 @@ tests/               API tests with an in-memory database and the mock AI
 ```bash
 pip install -r requirements-dev.txt
 pytest
+ruff check .     # lint, also run in CI
 ```
 
 The tests use an in-memory SQLite database and the mock AI, so they need neither an API key nor a network connection.

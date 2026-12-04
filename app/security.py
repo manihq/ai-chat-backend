@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from functools import lru_cache
 
 import bcrypt
 import jwt
@@ -19,7 +20,25 @@ def hash_password(password: str) -> str:
 
 
 def verify_password(password: str, password_hash: str) -> bool:
-    return bcrypt.checkpw(password.encode(), password_hash.encode())
+    try:
+        return bcrypt.checkpw(password.encode(), password_hash.encode())
+    except ValueError:
+        # Newer bcrypt versions raise for passwords over 72 bytes; that's just a wrong password.
+        return False
+
+
+@lru_cache
+def _dummy_hash() -> str:
+    return hash_password("not-a-real-password")
+
+
+def burn_password_check(password: str) -> None:
+    """Spends as long as a real password check, for logins with an unknown email.
+
+    Without it, "no such user" answers much faster than "wrong password",
+    and the response time would reveal which emails have accounts.
+    """
+    verify_password(password, _dummy_hash())
 
 
 def create_access_token(user_id: int, settings: Settings) -> str:
@@ -48,7 +67,7 @@ def get_current_user(
         )
         user_id = int(payload["sub"])
     except (jwt.InvalidTokenError, KeyError, ValueError):
-        raise unauthorized
+        raise unauthorized from None
 
     user = db.get(User, user_id)
     if user is None:
